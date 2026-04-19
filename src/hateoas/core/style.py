@@ -12,7 +12,7 @@ according to their own format vocabulary.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from hateoas.core.types import JSONValue
 
@@ -34,9 +34,9 @@ class StyleDeclaration:
     required: bool | None = None
     readable: bool | None = None
     writable: bool | None = None
-    value: Any = None
+    value: JSONValue = None
     range: str | None = None
-    extensions: Mapping[str, Any] = field(default_factory=dict)
+    extensions: Mapping[str, JSONValue] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,9 +54,9 @@ class StyleDefinition:
     required: bool = False
     readable: bool = True
     writable: bool = True
-    value: Any = None
+    value: JSONValue = None
     range: str | None = None
-    extensions: Mapping[str, Any] = field(default_factory=dict)
+    extensions: Mapping[str, JSONValue] = field(default_factory=dict)
 
 
 class iri(NamedTuple):
@@ -80,9 +80,9 @@ def annotate(
     required: bool | None = None,
     readable: bool | None = None,
     writable: bool | None = None,
-    value: Any = None,
+    value: JSONValue = None,
     range: str | None = None,
-    **extensions: Any,
+    **extensions: JSONValue,
 ) -> StyleDeclaration:
     """ Build a :class:`StyleDeclaration` for placement in a field's style dict.
 
@@ -102,7 +102,7 @@ def annotate(
 
     """
 
-    merged_extensions: dict[str, Any] = dict(extensions)
+    merged_extensions: dict[str, JSONValue] = dict(extensions)
     merged_extensions.update(dict(iri_entries))
 
     return StyleDeclaration(

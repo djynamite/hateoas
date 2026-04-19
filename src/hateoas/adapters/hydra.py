@@ -8,6 +8,7 @@ from zope.interface import implementer
 from hateoas.adapters.base import HypermediaAdapter, IHypermediaAdapter
 from hateoas.core.catalog import Catalog, ClassDescriptor
 from hateoas.core.resource import ClassRef, Field, Link, Operation, Resource
+from hateoas.core.types import JSONValue
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -37,6 +38,8 @@ API_DOCUMENTATION_TYPE = "hydra:ApiDocumentation"
 DEFAULT_SUPPORTED_CLASS_KEY = "hydra:supportedClass"
 DEFAULT_SUPPORTED_OPERATION_KEY = "hydra:supportedOperation"
 
+HYDRA_NAMESPACE = "http://www.w3.org/ns/hydra/core#"
+RDFS_NAMESPACE = "http://www.w3.org/2000/01/rdf-schema#"
 HYDRA_PREFIX = "hydra:"
 HYDRA_VOCABULARY: frozenset[str] = frozenset(
     {
@@ -87,15 +90,15 @@ def qualify_hydra_name(name: str) -> str:
     return name
 
 
-def is_link_ref(value: object) -> TypeGuard[dict[str, Any]]:
+def is_link_ref(value: object) -> TypeGuard[dict[str, JSONValue]]:
     return isinstance(value, dict) and set(value.keys()) == {DEFAULT_ID_KEY}
 
 
-def is_embedded_single(value: object) -> TypeGuard[dict[str, Any]]:
+def is_embedded_single(value: object) -> TypeGuard[dict[str, JSONValue]]:
     return isinstance(value, dict) and DEFAULT_ID_KEY in value
 
 
-def is_embedded_collection(value: object) -> TypeGuard[list[dict[str, Any]]]:
+def is_embedded_collection(value: object) -> TypeGuard[list[dict[str, JSONValue]]]:
     if not isinstance(value, list) or not value:
         return False
 
@@ -106,8 +109,35 @@ def is_embedded_collection(value: object) -> TypeGuard[list[dict[str, Any]]]:
 class HydraAdapter(HypermediaAdapter):
     CONTENT_TYPE = "application/ld+json"
 
-    def __init__(self, context_url: str = "/api/context") -> None:
+    def __init__(self, context_url: str = "/api/meta/") -> None:
         self.context_url = context_url
+
+    def render_context(self) -> dict[str, JSONValue]:
+        """ Return a JSON-LD context defining Hydra vocabulary terms. """
+
+        return {
+            DEFAULT_CONTEXT_KEY: {
+                "hydra": HYDRA_NAMESPACE,
+                "rdfs": RDFS_NAMESPACE,
+                "Class": "hydra:Class",
+                "Collection": "hydra:Collection",
+                "Resource": "hydra:Resource",
+                "Operation": "hydra:Operation",
+                "Link": "hydra:Link",
+                "SupportedProperty": "hydra:SupportedProperty",
+                "IriTemplate": "hydra:IriTemplate",
+                "Error": "hydra:Error",
+                "ApiDocumentation": "hydra:ApiDocumentation",
+                "CreateAction": "hydra:CreateAction",
+                "ReplaceAction": "hydra:ReplaceAction",
+                "DeleteAction": "hydra:DeleteAction",
+                "supportedClass": "hydra:supportedClass",
+                "supportedProperty": "hydra:supportedProperty",
+                "supportedOperation": "hydra:supportedOperation",
+                "member": "hydra:member",
+                "totalItems": "hydra:totalItems",
+            }
+        }
 
     @staticmethod
     def render_type(classes: Sequence[ClassRef]) -> str | list[str]:
@@ -117,8 +147,8 @@ class HydraAdapter(HypermediaAdapter):
         return [qualify_hydra_name(c.name) for c in classes]
 
     @staticmethod
-    def render_links(links: Sequence[Link]) -> dict[str, Any]:
-        rendered: dict[str, Any] = {}
+    def render_links(links: Sequence[Link]) -> dict[str, JSONValue]:
+        rendered: dict[str, JSONValue] = {}
 
         for link in links:
             if "self" in link.rel:
@@ -142,8 +172,8 @@ class HydraAdapter(HypermediaAdapter):
     def render_embedded(
         self,
         embedded: Mapping[str, Resource | tuple[Resource, ...]],
-    ) -> dict[str, Any]:
-        rendered: dict[str, Any] = {}
+    ) -> dict[str, JSONValue]:
+        rendered: dict[str, JSONValue] = {}
 
         for rel, value in embedded.items():
             if isinstance(value, tuple):
@@ -155,8 +185,8 @@ class HydraAdapter(HypermediaAdapter):
         return rendered
 
     @staticmethod
-    def render_supported_property(f: Field) -> dict[str, Any]:
-        entry: dict[str, Any] = {
+    def render_supported_property(f: Field) -> dict[str, JSONValue]:
+        entry: dict[str, JSONValue] = {
             DEFAULT_TYPE_KEY: SUPPORTED_PROPERTY_TYPE,
             DEFAULT_PROPERTY_KEY: f.name,
             DEFAULT_REQUIRED_KEY: f.required,
@@ -178,8 +208,8 @@ class HydraAdapter(HypermediaAdapter):
         return entry
 
     @classmethod
-    def render_operation(cls, op: Operation, self_iri: str) -> dict[str, Any]:
-        rendered: dict[str, Any] = {
+    def render_operation(cls, op: Operation, self_iri: str) -> dict[str, JSONValue]:
+        rendered: dict[str, JSONValue] = {
             DEFAULT_TYPE_KEY: cls.render_operation_type(op),
             DEFAULT_METHOD_KEY: op.method,
         }
@@ -209,9 +239,9 @@ class HydraAdapter(HypermediaAdapter):
         return [OPERATION_TYPE, *(qualify_hydra_name(c.name) for c in op.classes)]
 
     @classmethod
-    def render_returns(cls, op: Operation) -> dict[str, Any] | str | None:
+    def render_returns(cls, op: Operation) -> dict[str, JSONValue] | str | None:
         if op.output_fields:
-            returns: dict[str, Any] = {
+            returns: dict[str, JSONValue] = {
                 DEFAULT_TYPE_KEY: CLASS_TYPE,
                 DEFAULT_SUPPORTED_PROPERTY_KEY: [
                     cls.render_supported_property(f) for f in op.output_fields
@@ -228,9 +258,9 @@ class HydraAdapter(HypermediaAdapter):
         return None
 
     @classmethod
-    def render_expects(cls, op: Operation) -> dict[str, Any] | str | None:
+    def render_expects(cls, op: Operation) -> dict[str, JSONValue] | str | None:
         if op.input_fields:
-            expects: dict[str, Any] = {
+            expects: dict[str, JSONValue] = {
                 DEFAULT_TYPE_KEY: CLASS_TYPE,
                 DEFAULT_SUPPORTED_PROPERTY_KEY: [
                     cls.render_supported_property(f) for f in op.input_fields
@@ -246,7 +276,7 @@ class HydraAdapter(HypermediaAdapter):
 
         return None
 
-    def render_catalog(self, catalog: Catalog) -> dict[str, Any]:
+    def render_catalog(self, catalog: Catalog) -> dict[str, JSONValue]:
         return {
             DEFAULT_CONTEXT_KEY: self.context_url,
             DEFAULT_ID_KEY: catalog.iri,
@@ -257,8 +287,8 @@ class HydraAdapter(HypermediaAdapter):
         }
 
     @classmethod
-    def render_supported_class(cls, desc: ClassDescriptor) -> dict[str, Any]:
-        entry: dict[str, Any] = {
+    def render_supported_class(cls, desc: ClassDescriptor) -> dict[str, JSONValue]:
+        entry: dict[str, JSONValue] = {
             DEFAULT_TYPE_KEY: cls.render_supported_class_type(desc),
             DEFAULT_SUPPORTED_PROPERTY_KEY: [
                 cls.render_supported_property(f) for f in desc.supported_properties
@@ -281,8 +311,8 @@ class HydraAdapter(HypermediaAdapter):
 
         return [CLASS_TYPE, *(qualify_hydra_name(c.name) for c in desc.classes[1:])]
 
-    def render(self, resource: Resource) -> dict[str, Any]:
-        doc: dict[str, Any] = {
+    def render(self, resource: Resource) -> dict[str, JSONValue]:
+        doc: dict[str, JSONValue] = {
             DEFAULT_CONTEXT_KEY: self.context_url,
             DEFAULT_ID_KEY: resource.iri,
         }
@@ -304,7 +334,7 @@ class HydraAdapter(HypermediaAdapter):
         return doc
 
     @staticmethod
-    def class_at(op: dict[str, Any], key: str) -> ClassRef | None:
+    def class_at(op: dict[str, JSONValue], key: str) -> ClassRef | None:
         if key not in op:
             return None
 
@@ -324,7 +354,7 @@ class HydraAdapter(HypermediaAdapter):
         raise TypeError(f"@type must be str, list[str], or None; got {type(raw).__name__}")
 
     @staticmethod
-    def parse_operation(op: dict[str, Any], self_iri: str) -> Operation:
+    def parse_operation(op: dict[str, JSONValue], self_iri: str) -> Operation:
         method: str = op[DEFAULT_METHOD_KEY]
         title: str | None = op.get(DEFAULT_TITLE_KEY)
 
@@ -343,13 +373,13 @@ class HydraAdapter(HypermediaAdapter):
 
     def partition_payload(
         self,
-        document: dict[str, Any],
+        document: dict[str, JSONValue],
     ) -> tuple[
-        dict[str, Any],
+        dict[str, JSONValue],
         list[Link],
         dict[str, Resource | tuple[Resource, ...]],
     ]:
-        properties: dict[str, Any] = {}
+        properties: dict[str, JSONValue] = {}
         links: list[Link] = []
         embedded: dict[str, Resource | tuple[Resource, ...]] = {}
 
@@ -373,7 +403,7 @@ class HydraAdapter(HypermediaAdapter):
 
         return properties, links, embedded
 
-    def parse(self, document: dict[str, Any]) -> Resource:
+    def parse(self, document: dict[str, JSONValue]) -> Resource:
         iri = document[DEFAULT_ID_KEY]
 
         properties, links, embedded = self.partition_payload(document)

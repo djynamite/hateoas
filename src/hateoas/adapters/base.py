@@ -7,6 +7,7 @@ from zope.interface import Interface
 
 from hateoas.adapters.errors import NoContentTypeError
 from hateoas.core.style import StyleDeclaration, StyleDefinition
+from hateoas.core.types import JSONValue
 
 if TYPE_CHECKING:
     pass
@@ -28,6 +29,13 @@ class _IHypermediaAdapter(Interface):
 
     def translate_style(declaration):
         """Resolve a StyleDeclaration into a render-ready StyleDefinition."""
+
+    def render_context():
+        """Return a format-specific context/vocabulary document, or None.
+
+        Hydra returns a JSON-LD @context. Formats without an equivalent
+        concept (Siren, HAL, Collection+JSON) return None.
+        """
 
 
 class HypermediaAdapter:
@@ -80,6 +88,17 @@ class HypermediaAdapter:
             range=declaration.range,
             extensions=declaration.extensions,
         )
+
+    def render_context(self) -> dict[str, JSONValue] | None:
+        """ Return a format-specific context/vocabulary document, or None.
+
+        The default is None — adapters without a context concept (Siren,
+        HAL, Collection+JSON) inherit it. Adapters that produce one
+        (Hydra's JSON-LD ``@context``) override.
+
+        """
+
+        return None
 
 
 IHypermediaAdapter = BeckonInterface(_IHypermediaAdapter)

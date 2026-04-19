@@ -1,3 +1,4 @@
+from hateoas.adapters.base import HypermediaAdapter
 from hateoas.adapters.hydra import HydraAdapter
 from hateoas.core.style import StyleDefinition, annotate
 
@@ -24,3 +25,23 @@ def test_translate_style_preserves_extensions():
     decl = annotate(type="number", hydra_range="xsd:integer")
     definition = HydraAdapter().translate_style(decl)
     assert definition.extensions["hydra_range"] == "xsd:integer"
+
+
+def test_base_adapter_render_context_returns_none():
+    """Adapters without a context document return None by default."""
+
+    class BareAdapter(HypermediaAdapter):
+        CONTENT_TYPE = "application/x-bare"
+
+    assert BareAdapter().render_context() is None
+
+
+def test_hydra_adapter_render_context_returns_jsonld_context():
+    document = HydraAdapter().render_context()
+    assert document is not None
+    assert "@context" in document
+
+    context = document["@context"]
+    assert isinstance(context, dict)
+    assert "hydra" in context
+    assert context["hydra"].startswith("http")
