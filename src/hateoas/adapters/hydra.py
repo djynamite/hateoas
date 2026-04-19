@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeGuard
 
 from beckon import register
 from zope.interface import implementer
@@ -9,7 +9,7 @@ from hateoas.adapters.base import HypermediaAdapter, IHypermediaAdapter
 from hateoas.core.resource import ClassRef, Link, Operation, Resource
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
 
 DEFAULT_CONTEXT_KEY = "@context"
@@ -34,15 +34,15 @@ RESERVED_KEYS = frozenset(
 )
 
 
-def is_link_ref(value: Any) -> bool:
+def is_link_ref(value: object) -> TypeGuard[dict[str, Any]]:
     return isinstance(value, dict) and set(value.keys()) == {DEFAULT_ID_KEY}
 
 
-def is_embedded_single(value: Any) -> bool:
+def is_embedded_single(value: object) -> TypeGuard[dict[str, Any]]:
     return isinstance(value, dict) and DEFAULT_ID_KEY in value
 
 
-def is_embedded_collection(value: Any) -> bool:
+def is_embedded_collection(value: object) -> TypeGuard[list[dict[str, Any]]]:
     if not isinstance(value, list) or not value:
         return False
 
@@ -57,14 +57,14 @@ class HydraAdapter(HypermediaAdapter):
         self.context_url = context_url
 
     @staticmethod
-    def render_type(classes: tuple[ClassRef, ...]) -> str | list[str]:
+    def render_type(classes: Sequence[ClassRef]) -> str | list[str]:
         if len(classes) == 1:
             return classes[0].name
 
         return [c.name for c in classes]
 
     @staticmethod
-    def render_links(links: tuple[Link, ...]) -> dict[str, Any]:
+    def render_links(links: Sequence[Link]) -> dict[str, Any]:
         rendered: dict[str, Any] = {}
 
         for link in links:
@@ -142,19 +142,22 @@ class HydraAdapter(HypermediaAdapter):
         return ClassRef(name=op[key])
 
     @staticmethod
-    def parse_classes(raw: Any) -> tuple[ClassRef, ...]:
+    def parse_classes(raw: object) -> tuple[ClassRef, ...]:
         if raw is None:
             return ()
 
-        if isinstance(raw, list):
-            return tuple(ClassRef(name=name) for name in raw)
+        if isinstance(raw, str):
+            return (ClassRef(name=raw),)
 
-        return (ClassRef(name=raw),)
+        if isinstance(raw, list):
+            return tuple(ClassRef(name=name) for name in raw if isinstance(name, str))
+
+        raise TypeError(f"@type must be str, list[str], or None; got {type(raw).__name__}")
 
     @staticmethod
     def parse_operation(op: dict[str, Any], self_iri: str) -> Operation:
-        method = op[DEFAULT_METHOD_KEY]
-        title = op.get(DEFAULT_TITLE_KEY)
+        method: str = op[DEFAULT_METHOD_KEY]
+        title: str | None = op.get(DEFAULT_TITLE_KEY)
 
         name = method.lower()
         if title is not None:

@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Never
+from typing import TYPE_CHECKING, Never
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+    from hateoas.core.types import JSONValue
 
 EMPTY_MAP: Mapping[str, Never] = MappingProxyType({})
 
@@ -32,7 +34,7 @@ class Field:
     readable: bool = True
     writable: bool = True
     title: str | None = None
-    value: Any = None
+    value: JSONValue = None
     range: str | None = None
 
 
@@ -52,7 +54,7 @@ class Operation:
 class Resource:
     iri: str
     classes: tuple[ClassRef, ...] = ()
-    properties: Mapping[str, Any] = field(default_factory=lambda: EMPTY_MAP)
+    properties: Mapping[str, JSONValue] = field(default_factory=lambda: EMPTY_MAP)
     links: tuple[Link, ...] = ()
     operations: tuple[Operation, ...] = ()
     embedded: Mapping[str, Resource | tuple[Resource, ...]] = field(

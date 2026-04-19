@@ -22,7 +22,7 @@ class _IHypermediaAdapter(Interface):
 class HypermediaAdapter:
     @classmethod
     def get_content_type(cls) -> str:
-        content_type = getattr(cls, CONTENT_TYPE_ATTRIBUTE, None)
+        content_type: str | None = getattr(cls, CONTENT_TYPE_ATTRIBUTE, None)
 
         if not content_type:
             raise NoContentTypeError(
