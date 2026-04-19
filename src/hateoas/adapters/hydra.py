@@ -6,7 +6,7 @@ from beckon import register
 from zope.interface import implementer
 
 from hateoas.adapters.base import HypermediaAdapter, IHypermediaAdapter
-from hateoas.core.resource import ClassRef, Link, Operation, Resource
+from hateoas.core.resource import ClassRef, Field, Link, Operation, Resource
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -19,10 +19,19 @@ DEFAULT_OPERATION_KEY = "operation"
 DEFAULT_TARGET_KEY = "target"
 DEFAULT_METHOD_KEY = "hydra:method"
 DEFAULT_TITLE_KEY = "hydra:title"
+DEFAULT_DESCRIPTION_KEY = "hydra:description"
 DEFAULT_EXPECTS_KEY = "hydra:expects"
 DEFAULT_RETURNS_KEY = "hydra:returns"
+DEFAULT_SUPPORTED_PROPERTY_KEY = "hydra:supportedProperty"
+DEFAULT_PROPERTY_KEY = "hydra:property"
+DEFAULT_REQUIRED_KEY = "hydra:required"
+DEFAULT_READABLE_KEY = "hydra:readable"
+DEFAULT_WRITABLE_KEY = "hydra:writable"
+DEFAULT_RANGE_KEY = "rdfs:range"
 
 OPERATION_TYPE = "hydra:Operation"
+CLASS_TYPE = "hydra:Class"
+SUPPORTED_PROPERTY_TYPE = "hydra:SupportedProperty"
 
 RESERVED_KEYS = frozenset(
     {
@@ -71,8 +80,18 @@ class HydraAdapter(HypermediaAdapter):
             if "self" in link.rel:
                 continue
 
+            entry = {DEFAULT_ID_KEY: link.href}
             for rel in link.rel:
-                rendered[rel] = {DEFAULT_ID_KEY: link.href}
+                existing = rendered.get(rel)
+                if existing is None:
+                    rendered[rel] = entry
+                    continue
+
+                if isinstance(existing, list):
+                    existing.append(entry)
+                    continue
+
+                rendered[rel] = [existing, entry]
 
         return rendered
 
@@ -92,7 +111,28 @@ class HydraAdapter(HypermediaAdapter):
         return rendered
 
     @staticmethod
-    def render_operation(op: Operation, self_iri: str) -> dict[str, Any]:
+    def render_supported_property(f: Field) -> dict[str, Any]:
+        entry: dict[str, Any] = {
+            DEFAULT_TYPE_KEY: SUPPORTED_PROPERTY_TYPE,
+            DEFAULT_PROPERTY_KEY: f.name,
+            DEFAULT_REQUIRED_KEY: f.required,
+            DEFAULT_READABLE_KEY: f.readable,
+            DEFAULT_WRITABLE_KEY: f.writable,
+        }
+
+        if f.title is not None:
+            entry[DEFAULT_TITLE_KEY] = f.title
+
+        if f.description is not None:
+            entry[DEFAULT_DESCRIPTION_KEY] = f.description
+
+        if f.range is not None:
+            entry[DEFAULT_RANGE_KEY] = f.range
+
+        return entry
+
+    @classmethod
+    def render_operation(cls, op: Operation, self_iri: str) -> dict[str, Any]:
         rendered: dict[str, Any] = {
             DEFAULT_TYPE_KEY: OPERATION_TYPE,
             DEFAULT_METHOD_KEY: op.method,
@@ -104,13 +144,34 @@ class HydraAdapter(HypermediaAdapter):
         if op.href != self_iri:
             rendered[DEFAULT_TARGET_KEY] = op.href
 
-        if op.input_class is not None:
-            rendered[DEFAULT_EXPECTS_KEY] = op.input_class.name
+        rendered[DEFAULT_EXPECTS_KEY] = cls.render_expects(op)
+
+        if rendered[DEFAULT_EXPECTS_KEY] is None:
+            del rendered[DEFAULT_EXPECTS_KEY]
 
         if op.output_class is not None:
             rendered[DEFAULT_RETURNS_KEY] = op.output_class.name
 
         return rendered
+
+    @classmethod
+    def render_expects(cls, op: Operation) -> dict[str, Any] | str | None:
+        if op.input_fields:
+            expects: dict[str, Any] = {
+                DEFAULT_TYPE_KEY: CLASS_TYPE,
+                DEFAULT_SUPPORTED_PROPERTY_KEY: [
+                    cls.render_supported_property(f) for f in op.input_fields
+                ],
+            }
+            if op.input_class is not None:
+                expects[DEFAULT_TITLE_KEY] = op.input_class.name
+
+            return expects
+
+        if op.input_class is not None:
+            return op.input_class.name
+
+        return None
 
     def render(self, resource: Resource) -> dict[str, Any]:
         doc: dict[str, Any] = {

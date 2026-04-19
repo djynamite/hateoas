@@ -52,6 +52,52 @@ def test_link_with_multiple_rels_emits_each():
     assert doc["creator"] == {"@id": "/u/7"}
 
 
+def test_multi_valued_rel_emits_array():
+    adapter = HydraAdapter()
+    r = Resource(
+        iri="/x",
+        links=(
+            Link(rel=("tag",), href="/tags/a"),
+            Link(rel=("tag",), href="/tags/b"),
+            Link(rel=("tag",), href="/tags/c"),
+        ),
+    )
+    doc = adapter.render(r)
+    assert doc["tag"] == [
+        {"@id": "/tags/a"},
+        {"@id": "/tags/b"},
+        {"@id": "/tags/c"},
+    ]
+
+
+def test_operation_with_input_fields_emits_supported_property():
+    adapter = HydraAdapter()
+    from hateoas.core.resource import Field, Operation, Resource
+
+    op = Operation(
+        name="create",
+        method="POST",
+        href="/widgets/",
+        input_fields=(
+            Field(name="title", type="text", required=True, title="Title"),
+            Field(name="priority", type="number", description="0-10"),
+        ),
+    )
+    r = Resource(iri="/widgets/", operations=(op,))
+    doc = adapter.render(r)
+
+    operation = doc["operation"][0]
+    expects = operation["hydra:expects"]
+    assert expects["@type"] == "hydra:Class"
+
+    props = expects["hydra:supportedProperty"]
+    by_name = {p["hydra:property"]: p for p in props}
+
+    assert by_name["title"]["hydra:required"] is True
+    assert by_name["title"]["hydra:title"] == "Title"
+    assert by_name["priority"]["hydra:description"] == "0-10"
+
+
 def test_operation_with_expects_and_returns():
     adapter = HydraAdapter()
     op = Operation(
