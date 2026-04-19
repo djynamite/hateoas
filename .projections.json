@@ -1,0 +1,18 @@
+{
+  "src/hateoas/core/*.py": {
+    "alternate": "tests/core/test_{}.py",
+    "type": "source"
+  },
+  "src/hateoas/adapters/*.py": {
+    "alternate": "tests/adapters/test_{}.py",
+    "type": "source"
+  },
+  "tests/core/test_*.py": {
+    "alternate": "src/hateoas/core/{}.py",
+    "type": "test"
+  },
+  "tests/adapters/test_*.py": {
+    "alternate": "src/hateoas/adapters/{}.py",
+    "type": "test"
+  }
+}
