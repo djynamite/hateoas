@@ -70,6 +70,206 @@ def test_multi_valued_rel_emits_array():
     ]
 
 
+def test_operation_classes_appended_to_type_array():
+    from hateoas.core.resource import ClassRef, Operation, Resource
+
+    adapter = HydraAdapter()
+    op = Operation(
+        name="create",
+        method="POST",
+        href="/widgets/",
+        classes=(ClassRef(name="CreateAction"),),
+    )
+    r = Resource(iri="/widgets/", operations=(op,))
+    doc = adapter.render(r)
+
+    rendered_op = doc["operation"][0]
+    assert rendered_op["@type"] == ["hydra:Operation", "hydra:CreateAction"]
+
+
+def test_bare_hydra_vocabulary_name_is_auto_qualified():
+    from hateoas.core.resource import ClassRef, Operation, Resource
+
+    adapter = HydraAdapter()
+    op = Operation(
+        name="delete",
+        method="DELETE",
+        href="/widgets/1/",
+        classes=(ClassRef(name="DeleteAction"),),
+    )
+    r = Resource(iri="/widgets/1/", operations=(op,))
+    doc = adapter.render(r)
+
+    rendered_op = doc["operation"][0]
+    assert "hydra:DeleteAction" in rendered_op["@type"]
+
+
+def test_already_qualified_name_passes_through():
+    from hateoas.core.resource import ClassRef, Operation, Resource
+
+    adapter = HydraAdapter()
+    op = Operation(
+        name="publish",
+        method="POST",
+        href="/posts/",
+        classes=(ClassRef(name="schema:PublishAction"),),
+    )
+    r = Resource(iri="/posts/", operations=(op,))
+    doc = adapter.render(r)
+
+    rendered_op = doc["operation"][0]
+    assert "schema:PublishAction" in rendered_op["@type"]
+
+
+def test_dotted_class_name_passes_through():
+    from hateoas.core.resource import ClassRef, Operation, Resource
+
+    adapter = HydraAdapter()
+    op = Operation(
+        name="publish",
+        method="POST",
+        href="/posts/",
+        classes=(ClassRef(name="blog.PublishAction"),),
+    )
+    r = Resource(iri="/posts/", operations=(op,))
+    doc = adapter.render(r)
+
+    rendered_op = doc["operation"][0]
+    assert "blog.PublishAction" in rendered_op["@type"]
+
+
+def test_resource_collection_type_is_auto_qualified():
+    from hateoas.core.resource import ClassRef, Resource
+
+    adapter = HydraAdapter()
+    r = Resource(iri="/widgets/", classes=(ClassRef(name="Collection"),))
+    doc = adapter.render(r)
+
+    assert doc["@type"] == "hydra:Collection"
+
+
+def test_operation_with_multiple_classes_emits_full_array():
+    from hateoas.core.resource import ClassRef, Operation, Resource
+
+    adapter = HydraAdapter()
+    op = Operation(
+        name="delete",
+        method="DELETE",
+        href="/widgets/1/",
+        classes=(ClassRef(name="DeleteAction"), ClassRef(name="blog.ArchivePost")),
+    )
+    r = Resource(iri="/widgets/1/", operations=(op,))
+    doc = adapter.render(r)
+
+    rendered_op = doc["operation"][0]
+    assert rendered_op["@type"] == [
+        "hydra:Operation",
+        "hydra:DeleteAction",
+        "blog.ArchivePost",
+    ]
+
+
+def test_operation_without_classes_emits_bare_type_string():
+    from hateoas.core.resource import Operation, Resource
+
+    adapter = HydraAdapter()
+    op = Operation(name="list", method="GET", href="/widgets/")
+    r = Resource(iri="/widgets/", operations=(op,))
+    doc = adapter.render(r)
+
+    rendered_op = doc["operation"][0]
+    assert rendered_op["@type"] == "hydra:Operation"
+
+
+def test_supported_property_passes_through_field_extensions():
+    from hateoas.core.resource import Field, Operation, Resource
+
+    adapter = HydraAdapter()
+    op = Operation(
+        name="create",
+        method="POST",
+        href="/widgets/",
+        input_fields=(
+            Field(
+                name="priority",
+                type="number",
+                extensions={"hydra:range": "xsd:integer", "schema:label": "Priority"},
+            ),
+        ),
+    )
+    r = Resource(iri="/widgets/", operations=(op,))
+    doc = adapter.render(r)
+
+    operation = doc["operation"][0]
+    props = operation["hydra:expects"]["hydra:supportedProperty"]
+    entry = props[0]
+
+    assert entry["hydra:range"] == "xsd:integer"
+    assert entry["schema:label"] == "Priority"
+
+
+def test_supported_property_extensions_override_defaults():
+    """User-supplied extensions win over our standard key emission."""
+
+    from hateoas.core.resource import Field, Operation, Resource
+
+    adapter = HydraAdapter()
+    op = Operation(
+        name="create",
+        method="POST",
+        href="/widgets/",
+        input_fields=(
+            Field(name="x", required=True, extensions={"hydra:required": False}),
+        ),
+    )
+    r = Resource(iri="/widgets/", operations=(op,))
+    doc = adapter.render(r)
+
+    entry = doc["operation"][0]["hydra:expects"]["hydra:supportedProperty"][0]
+    assert entry["hydra:required"] is False
+
+
+def test_operation_with_output_fields_emits_returns_class_with_supported_property():
+    from hateoas.core.resource import Field, Operation, Resource
+
+    adapter = HydraAdapter()
+    op = Operation(
+        name="retrieve",
+        method="GET",
+        href="/widgets/1/",
+        output_fields=(
+            Field(name="name", type="text", title="Widget Name"),
+            Field(name="greeting", type="text", description="Computed greeting"),
+        ),
+    )
+    r = Resource(iri="/widgets/1/", operations=(op,))
+    doc = adapter.render(r)
+
+    rendered = doc["operation"][0]
+    returns = rendered["hydra:returns"]
+    assert returns["@type"] == "hydra:Class"
+
+    props = {p["hydra:property"]: p for p in returns["hydra:supportedProperty"]}
+    assert props["name"]["hydra:title"] == "Widget Name"
+    assert props["greeting"]["hydra:description"] == "Computed greeting"
+
+
+def test_operation_without_output_fields_emits_bare_returns_class():
+    from hateoas.core.resource import ClassRef, Operation, Resource
+
+    adapter = HydraAdapter()
+    op = Operation(
+        name="retrieve",
+        method="GET",
+        href="/widgets/1/",
+        output_class=ClassRef(name="Widget"),
+    )
+    r = Resource(iri="/widgets/1/", operations=(op,))
+    doc = adapter.render(r)
+
+    assert doc["operation"][0]["hydra:returns"] == "Widget"
+
+
 def test_operation_with_input_fields_emits_supported_property():
     adapter = HydraAdapter()
     from hateoas.core.resource import Field, Operation, Resource

@@ -6,6 +6,7 @@ from beckon import register
 from zope.interface import implementer
 
 from hateoas.adapters.base import HypermediaAdapter, IHypermediaAdapter
+from hateoas.core.catalog import Catalog, ClassDescriptor
 from hateoas.core.resource import ClassRef, Field, Link, Operation, Resource
 
 if TYPE_CHECKING:
@@ -32,6 +33,29 @@ DEFAULT_RANGE_KEY = "rdfs:range"
 OPERATION_TYPE = "hydra:Operation"
 CLASS_TYPE = "hydra:Class"
 SUPPORTED_PROPERTY_TYPE = "hydra:SupportedProperty"
+API_DOCUMENTATION_TYPE = "hydra:ApiDocumentation"
+DEFAULT_SUPPORTED_CLASS_KEY = "hydra:supportedClass"
+DEFAULT_SUPPORTED_OPERATION_KEY = "hydra:supportedOperation"
+
+HYDRA_PREFIX = "hydra:"
+HYDRA_VOCABULARY: frozenset[str] = frozenset(
+    {
+        "Resource",
+        "Class",
+        "Collection",
+        "ApiDocumentation",
+        "Operation",
+        "Link",
+        "SupportedProperty",
+        "IriTemplate",
+        "Error",
+        "CreateAction",
+        "ReplaceAction",
+        "DeleteAction",
+        "AppendAction",
+        "GetAction",
+    }
+)
 
 RESERVED_KEYS = frozenset(
     {
@@ -41,6 +65,26 @@ RESERVED_KEYS = frozenset(
         DEFAULT_OPERATION_KEY,
     }
 )
+
+
+def qualify_hydra_name(name: str) -> str:
+    """ Prepend ``hydra:`` to bare Hydra vocabulary words.
+
+    Names that already have a prefix separator (``:``), a path separator
+    (``.`` or ``/``), or aren't in the Hydra vocabulary pass through
+    unchanged. This lets users write domain names like ``"blog.Post"`` or
+    external vocabulary references like ``"schema:Article"`` while
+    well-known Hydra terms auto-qualify.
+
+    """
+
+    if ":" in name or "." in name or "/" in name:
+        return name
+
+    if name in HYDRA_VOCABULARY:
+        return f"{HYDRA_PREFIX}{name}"
+
+    return name
 
 
 def is_link_ref(value: object) -> TypeGuard[dict[str, Any]]:
@@ -68,9 +112,9 @@ class HydraAdapter(HypermediaAdapter):
     @staticmethod
     def render_type(classes: Sequence[ClassRef]) -> str | list[str]:
         if len(classes) == 1:
-            return classes[0].name
+            return qualify_hydra_name(classes[0].name)
 
-        return [c.name for c in classes]
+        return [qualify_hydra_name(c.name) for c in classes]
 
     @staticmethod
     def render_links(links: Sequence[Link]) -> dict[str, Any]:
@@ -129,12 +173,14 @@ class HydraAdapter(HypermediaAdapter):
         if f.range is not None:
             entry[DEFAULT_RANGE_KEY] = f.range
 
+        entry.update(f.extensions)
+
         return entry
 
     @classmethod
     def render_operation(cls, op: Operation, self_iri: str) -> dict[str, Any]:
         rendered: dict[str, Any] = {
-            DEFAULT_TYPE_KEY: OPERATION_TYPE,
+            DEFAULT_TYPE_KEY: cls.render_operation_type(op),
             DEFAULT_METHOD_KEY: op.method,
         }
 
@@ -149,10 +195,37 @@ class HydraAdapter(HypermediaAdapter):
         if rendered[DEFAULT_EXPECTS_KEY] is None:
             del rendered[DEFAULT_EXPECTS_KEY]
 
-        if op.output_class is not None:
-            rendered[DEFAULT_RETURNS_KEY] = op.output_class.name
+        returns = cls.render_returns(op)
+        if returns is not None:
+            rendered[DEFAULT_RETURNS_KEY] = returns
 
         return rendered
+
+    @staticmethod
+    def render_operation_type(op: Operation) -> str | list[str]:
+        if not op.classes:
+            return OPERATION_TYPE
+
+        return [OPERATION_TYPE, *(qualify_hydra_name(c.name) for c in op.classes)]
+
+    @classmethod
+    def render_returns(cls, op: Operation) -> dict[str, Any] | str | None:
+        if op.output_fields:
+            returns: dict[str, Any] = {
+                DEFAULT_TYPE_KEY: CLASS_TYPE,
+                DEFAULT_SUPPORTED_PROPERTY_KEY: [
+                    cls.render_supported_property(f) for f in op.output_fields
+                ],
+            }
+            if op.output_class is not None:
+                returns[DEFAULT_TITLE_KEY] = op.output_class.name
+
+            return returns
+
+        if op.output_class is not None:
+            return op.output_class.name
+
+        return None
 
     @classmethod
     def render_expects(cls, op: Operation) -> dict[str, Any] | str | None:
@@ -172,6 +245,41 @@ class HydraAdapter(HypermediaAdapter):
             return op.input_class.name
 
         return None
+
+    def render_catalog(self, catalog: Catalog) -> dict[str, Any]:
+        return {
+            DEFAULT_CONTEXT_KEY: self.context_url,
+            DEFAULT_ID_KEY: catalog.iri,
+            DEFAULT_TYPE_KEY: API_DOCUMENTATION_TYPE,
+            DEFAULT_SUPPORTED_CLASS_KEY: [
+                self.render_supported_class(desc) for desc in catalog.classes
+            ],
+        }
+
+    @classmethod
+    def render_supported_class(cls, desc: ClassDescriptor) -> dict[str, Any]:
+        entry: dict[str, Any] = {
+            DEFAULT_TYPE_KEY: cls.render_supported_class_type(desc),
+            DEFAULT_SUPPORTED_PROPERTY_KEY: [
+                cls.render_supported_property(f) for f in desc.supported_properties
+            ],
+            DEFAULT_SUPPORTED_OPERATION_KEY: [
+                cls.render_operation(op, desc.classes[0].name if desc.classes else "")
+                for op in desc.supported_operations
+            ],
+        }
+
+        if desc.classes:
+            entry[DEFAULT_ID_KEY] = desc.classes[0].name
+
+        return entry
+
+    @staticmethod
+    def render_supported_class_type(desc: ClassDescriptor) -> str | list[str]:
+        if len(desc.classes) <= 1:
+            return CLASS_TYPE
+
+        return [CLASS_TYPE, *(qualify_hydra_name(c.name) for c in desc.classes[1:])]
 
     def render(self, resource: Resource) -> dict[str, Any]:
         doc: dict[str, Any] = {
