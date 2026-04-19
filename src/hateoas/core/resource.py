@@ -34,8 +34,10 @@ class Field:
     readable: bool = True
     writable: bool = True
     title: str | None = None
+    description: str | None = None
     value: JSONValue = None
     range: str | None = None
+    extensions: Mapping[str, JSONValue] = field(default_factory=lambda: EMPTY_MAP)
 
 
 @dataclass(frozen=True, slots=True)
