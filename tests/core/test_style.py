@@ -1,4 +1,4 @@
-from hateoas.core.style import StyleDeclaration, StyleDefinition, annotate
+from hateoas.core.style import StyleDeclaration, StyleDefinition, annotate, iri
 
 
 def test_annotate_captures_generic_fields():
@@ -34,3 +34,25 @@ def test_style_definition_requires_type():
     assert definition.required is False
     assert definition.readable is True
     assert definition.writable is True
+
+
+def test_iri_returns_key_value_tuple():
+    entry = iri("hydra:range", "xsd:integer")
+    assert entry == ("hydra:range", "xsd:integer")
+
+
+def test_annotate_accepts_iri_positional_entries():
+    decl = annotate(
+        iri("hydra:range", "xsd:integer"),
+        iri("schema:domainIncludes", "schema:Product"),
+        title="Name",
+    )
+    assert decl.title == "Name"
+    assert decl.extensions["hydra:range"] == "xsd:integer"
+    assert decl.extensions["schema:domainIncludes"] == "schema:Product"
+
+
+def test_annotate_mixes_iri_entries_and_kwargs():
+    decl = annotate(iri("hydra:range", "xsd:string"), custom_kwarg="value")
+    assert decl.extensions["hydra:range"] == "xsd:string"
+    assert decl.extensions["custom_kwarg"] == "value"

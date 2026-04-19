@@ -45,7 +45,9 @@ class Operation:
     name: str
     method: str
     href: str
+    classes: tuple[ClassRef, ...] = ()
     input_fields: tuple[Field, ...] = ()
+    output_fields: tuple[Field, ...] = ()
     input_class: ClassRef | None = None
     output_class: ClassRef | None = None
     title: str | None = None
